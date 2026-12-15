@@ -7,7 +7,10 @@ import {
   applyPreset,
   createDefaultConfig,
   normalizeConfig,
+  resolveSiteColor,
+  setSiteColor,
 } from "./config";
+import { decodeConfig, encodeConfig } from "./share";
 
 describe("figure configuration", () => {
   it("starts with a blank Hammer globe and enabled automatic baselines", () => {
@@ -315,6 +318,51 @@ describe("figure configuration", () => {
     legacy.map.showRaster = false;
 
     expect(normalizeConfig(legacy).map.backgroundStyle).toBe("three-color");
+  });
+
+  it("applies and resets marker and label overrides independently of their defaults", () => {
+    const config = createDefaultConfig();
+    config.selectedSites = { ALMA: "eht", APEX: "eht" };
+    const markerEdited = setSiteColor(config, "ALMA", "markerFill", "#123456");
+    const bothEdited = setSiteColor(markerEdited, "ALMA", "labelColor", "#abcdef");
+
+    expect(resolveSiteColor(bothEdited, "ALMA", "markerFill")).toBe("#123456");
+    expect(resolveSiteColor(bothEdited, "ALMA", "labelColor")).toBe("#abcdef");
+    expect(resolveSiteColor(bothEdited, "APEX", "markerFill")).toBe(config.groups.eht.markerFill);
+    expect(resolveSiteColor(bothEdited, "APEX", "labelColor")).toBe(config.groups.eht.labelColor);
+
+    bothEdited.labels.useGroupColors = false;
+    expect(resolveSiteColor(bothEdited, "ALMA", "labelColor")).toBe("#abcdef");
+    const labelReset = setSiteColor(bothEdited, "ALMA", "labelColor", null);
+    expect(resolveSiteColor(labelReset, "ALMA", "labelColor")).toBe(config.labels.color);
+    expect(resolveSiteColor(labelReset, "ALMA", "markerFill")).toBe("#123456");
+    expect(setSiteColor(labelReset, "ALMA", "markerFill", null).siteColorOverrides).toEqual({});
+  });
+
+  it("persists site colors in projects and share links and accepts projects without them", () => {
+    const config = setSiteColor(createDefaultConfig(), "ALMA", "markerFill", "#123456");
+    const { siteColorOverrides, ...legacy } = config;
+
+    expect(normalizeConfig(legacy).siteColorOverrides).toEqual({});
+    expect(normalizeConfig(JSON.parse(JSON.stringify(config))).siteColorOverrides).toEqual(
+      siteColorOverrides,
+    );
+    expect(decodeConfig(encodeConfig(config)).siteColorOverrides).toEqual(siteColorOverrides);
+    const preset = PRESETS.find((candidate) => candidate.id === "eht-2017")!;
+    expect(applyPreset(config, preset).siteColorOverrides).toEqual(siteColorOverrides);
+  });
+
+  it("filters malformed site colors from imported projects", () => {
+    const config = normalizeConfig({
+      schemaVersion: 1,
+      siteColorOverrides: {
+        ALMA: { markerFill: "#ABCDEF", labelColor: false },
+        APEX: "#123456",
+        unknown: { markerFill: "#123456" },
+      },
+    });
+
+    expect(config.siteColorOverrides).toEqual({ ALMA: { markerFill: "#abcdef" } });
   });
 
   it("edits All and group-specific baseline styles independently", () => {

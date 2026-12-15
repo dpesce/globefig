@@ -26,6 +26,7 @@ import {
 import { SITE_BY_ID, SITES } from "../data/sites";
 import { markerPath } from "../render/markers";
 import { isRasterBackground } from "../render/raster";
+import { resolveSiteColor } from "../state/config";
 import type {
   AppConfig,
   LabelPlacement,
@@ -402,11 +403,7 @@ export const GlobeFigure = forwardRef<SVGSVGElement, GlobeFigureProps>(
                     y1={entry.y}
                     x2={placement.x}
                     y2={placement.y}
-                    stroke={
-                      config.labels.useGroupColors
-                        ? entry.group.labelColor
-                        : config.labels.color
-                    }
+                    stroke={resolveSiteColor(config, entry.site.id, "labelColor")}
                     strokeWidth={1}
                     opacity={0.65}
                   />
@@ -423,7 +420,9 @@ export const GlobeFigure = forwardRef<SVGSVGElement, GlobeFigureProps>(
                   key={entry.site.id}
                   d={markerPath(entry.group.markerShape, entry.group.markerSize)}
                   transform={`translate(${entry.x} ${entry.y})`}
-                  fill={focused ? config.baselines.focusColor : entry.group.markerFill}
+                  fill={focused
+                    ? config.baselines.focusColor
+                    : resolveSiteColor(config, entry.site.id, "markerFill")}
                   stroke={entry.group.markerStroke}
                   strokeWidth={entry.group.markerStrokeWidth}
                   className="site-marker"
@@ -455,16 +454,13 @@ export const GlobeFigure = forwardRef<SVGSVGElement, GlobeFigureProps>(
               {projectedSites.map((entry) => {
                 const placement = labelsById.get(entry.site.id);
                 if (!entry.visible || !placement) return null;
-                const color = config.labels.useGroupColors
-                  ? entry.group.labelColor
-                  : config.labels.color;
                 return (
                   <text
                     key={entry.site.id}
                     x={placement.x}
                     y={placement.y}
                     textAnchor={placement.anchor}
-                    fill={color}
+                    fill={resolveSiteColor(config, entry.site.id, "labelColor")}
                     stroke={config.labels.haloEnabled ? config.labels.haloColor : "none"}
                     strokeWidth={config.labels.haloEnabled ? config.labels.haloWidth : 0}
                     paintOrder="stroke"

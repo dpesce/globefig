@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { PRESETS } from "../data/presets";
 import { SITE_BY_ID, SITES } from "../data/sites";
 import {
@@ -7,13 +7,14 @@ import {
   resolveBaselineGeometry,
   SECONDARY_PROJECTION_OPTIONS,
 } from "../geo/projections";
-import { applyBaselineStyle, applyPreset } from "../state/config";
+import { applyBaselineStyle, applyPreset, resolveSiteColor, setSiteColor } from "../state/config";
 import type {
   AppConfig,
   BaselineGeometry,
   GlobeBackground,
   MarkerShape,
   ProjectionName,
+  SiteColorOverrides,
   StyleGroup,
 } from "../types";
 import { SiteSelector } from "./SiteSelector";
@@ -132,6 +133,38 @@ function ColorField({
         <code>{value.toUpperCase()}</code>
       </span>
     </label>
+  );
+}
+
+function SiteColorField({
+  config,
+  setConfig,
+  siteId,
+  field,
+  label,
+}: ControlsProps & {
+  siteId: string;
+  field: keyof SiteColorOverrides;
+  label: string;
+}) {
+  return (
+    <>
+      <ColorField
+        label={label}
+        value={resolveSiteColor(config, siteId, field)}
+        onChange={(color) =>
+          setConfig((current) => setSiteColor(current, siteId, field, color))
+        }
+      />
+      <button
+        type="button"
+        className="secondary-button full-width"
+        disabled={config.siteColorOverrides[siteId]?.[field] === undefined}
+        onClick={() => setConfig((current) => setSiteColor(current, siteId, field, null))}
+      >
+        Reset {label.toLowerCase()}
+      </button>
+    </>
   );
 }
 
@@ -266,6 +299,7 @@ function updateGroup(
 export function Controls({ config, setConfig }: ControlsProps) {
   const [editedGroupId, setEditedGroupId] = useState("eht");
   const [editedBaselineGroupId, setEditedBaselineGroupId] = useState("all");
+  const [editedMarkerSiteId, setEditedMarkerSiteId] = useState("");
   const [editedLabelSiteId, setEditedLabelSiteId] = useState("");
   const editedGroup = config.groups[editedGroupId] ?? config.groups.eht;
   const editedBaselineGroup =
@@ -277,11 +311,23 @@ export function Controls({ config, setConfig }: ControlsProps) {
     width: editedBaselineGroup?.baselineWidth ?? config.baselines.width,
     opacity: editedBaselineGroup?.baselineOpacity ?? config.baselines.opacity,
   };
-  const selectedSiteIds = Object.keys(config.selectedSites);
-  const editableLabelSiteId = selectedSiteIds.includes(editedLabelSiteId)
+  const selectedSites = useMemo(
+    () => SITES.filter((site) => config.selectedSites[site.id] !== undefined)
+      .sort((first, second) => first.displayLabel.localeCompare(second.displayLabel)),
+    [config.selectedSites],
+  );
+  const editableMarkerSiteId = selectedSites.some((site) => site.id === editedMarkerSiteId)
+    ? editedMarkerSiteId
+    : selectedSites[0]?.id ?? "";
+  const editableLabelSiteId = selectedSites.some((site) => site.id === editedLabelSiteId)
     ? editedLabelSiteId
-    : selectedSiteIds[0] ?? "";
+    : selectedSites[0]?.id ?? "";
   const editableLabelSite = SITE_BY_ID.get(editableLabelSiteId);
+  const siteOptions = selectedSites.map((site) => (
+    <option key={site.id} value={site.id}>
+      {config.labelOverrides[site.id]?.trim() || site.displayLabel}
+    </option>
+  ));
   const resolvedGeometry = resolveBaselineGeometry(
     config.baselines.geometry,
     config.projection.name,
@@ -295,7 +341,7 @@ export function Controls({ config, setConfig }: ControlsProps) {
         <p>Every change is reflected directly in the publication canvas.</p>
       </div>
 
-      <Section title="Telescopes" subtitle={`${selectedSiteIds.length} sites selected`} open>
+      <Section title="Telescopes" subtitle={`${selectedSites.length} sites selected`} open>
         <label className="field">
           <span>Array preset</span>
           <select
@@ -544,15 +590,11 @@ export function Controls({ config, setConfig }: ControlsProps) {
             }
           >
             <option value="">None</option>
-            {selectedSiteIds
-              .map((id) => SITE_BY_ID.get(id))
-              .filter((site): site is NonNullable<typeof site> => site !== undefined)
-              .sort((first, second) => first.displayLabel.localeCompare(second.displayLabel))
-              .map((site) => (
-                <option key={site.id} value={site.id}>
-                  {site.displayLabel}
-                </option>
-              ))}
+            {selectedSites.map((site) => (
+              <option key={site.id} value={site.id}>
+                {site.displayLabel}
+              </option>
+            ))}
           </select>
         </label>
         {config.baselines.focusSiteId && (
@@ -585,7 +627,7 @@ export function Controls({ config, setConfig }: ControlsProps) {
         )}
       </Section>
 
-      <Section title="Markers" subtitle="Styles by telescope group">
+      <Section title="Markers" subtitle="Group styles and site colors">
         <label className="field">
           <span>Edit style group</span>
           <select value={editedGroupId} onChange={(event) => setEditedGroupId(event.target.value)}>
@@ -648,6 +690,26 @@ export function Controls({ config, setConfig }: ControlsProps) {
           value={editedGroup.labelColor}
           onChange={(labelColor) => updateGroup(setConfig, editedGroupId, { labelColor })}
         />
+        {editableMarkerSiteId && (
+          <>
+            <label className="field">
+              <span>Edit station marker</span>
+              <select
+                value={editableMarkerSiteId}
+                onChange={(event) => setEditedMarkerSiteId(event.target.value)}
+              >
+                {siteOptions}
+              </select>
+            </label>
+            <SiteColorField
+              config={config}
+              setConfig={setConfig}
+              siteId={editableMarkerSiteId}
+              field="markerFill"
+              label="Site marker fill"
+            />
+          </>
+        )}
       </Section>
 
       <Section
@@ -664,7 +726,7 @@ export function Controls({ config, setConfig }: ControlsProps) {
             }))
           }
         />
-        {selectedSiteIds.length > 0 && (
+        {editableLabelSite && (
           <>
             <label className="field">
               <span>Edit station label</span>
@@ -672,31 +734,15 @@ export function Controls({ config, setConfig }: ControlsProps) {
                 value={editableLabelSiteId}
                 onChange={(event) => setEditedLabelSiteId(event.target.value)}
               >
-                {selectedSiteIds
-                  .map((id) => SITE_BY_ID.get(id))
-                  .filter((site): site is NonNullable<typeof site> => site !== undefined)
-                  .sort((first, second) =>
-                    first.displayLabel.localeCompare(second.displayLabel),
-                  )
-                  .map((site) => (
-                    <option key={site.id} value={site.id}>
-                      {config.labelOverrides[site.id]?.trim() || site.displayLabel}
-                    </option>
-                  ))}
+                {siteOptions}
               </select>
             </label>
             <label className="field">
               <span>Label text</span>
               <input
                 type="text"
-                value={
-                  editableLabelSite
-                    ? config.labelOverrides[editableLabelSite.id] ??
-                      editableLabelSite.displayLabel
-                    : ""
-                }
+                value={config.labelOverrides[editableLabelSite.id] ?? editableLabelSite.displayLabel}
                 onChange={(event) => {
-                  if (!editableLabelSite) return;
                   setConfig((current) => ({
                     ...current,
                     labelOverrides: {
@@ -710,12 +756,8 @@ export function Controls({ config, setConfig }: ControlsProps) {
             <button
               type="button"
               className="secondary-button full-width"
-              disabled={
-                !editableLabelSite ||
-                config.labelOverrides[editableLabelSite.id] === undefined
-              }
+              disabled={config.labelOverrides[editableLabelSite.id] === undefined}
               onClick={() => {
-                if (!editableLabelSite) return;
                 setConfig((current) => {
                   const labelOverrides = { ...current.labelOverrides };
                   delete labelOverrides[editableLabelSite.id];
@@ -725,6 +767,13 @@ export function Controls({ config, setConfig }: ControlsProps) {
             >
               Restore catalog label
             </button>
+            <SiteColorField
+              config={config}
+              setConfig={setConfig}
+              siteId={editableLabelSite.id}
+              field="labelColor"
+              label="Site label color"
+            />
           </>
         )}
         <label className="field">

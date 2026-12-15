@@ -1,5 +1,6 @@
-import type { AppConfig, FigurePreset, StyleGroup } from "../types";
+import { SITE_BY_ID } from "../data/sites";
 import { PROJECTION_NAMES } from "../geo/projections";
+import type { AppConfig, FigurePreset, SiteColorOverrides, StyleGroup } from "../types";
 
 export const DEFAULT_GROUPS: Record<string, StyleGroup> = {
   eht: {
@@ -92,6 +93,7 @@ export function createDefaultConfig(): AppConfig {
     },
     selectedSites: {},
     groups: structuredClone(DEFAULT_GROUPS),
+    siteColorOverrides: {},
     labelOffsets: {},
     labelOverrides: {},
   };
@@ -99,6 +101,25 @@ export function createDefaultConfig(): AppConfig {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const SITE_COLOR_FIELDS = ["markerFill", "labelColor"] as const;
+
+function normalizeSiteColorOverrides(value: unknown): AppConfig["siteColorOverrides"] {
+  if (!isRecord(value)) return {};
+
+  const result: AppConfig["siteColorOverrides"] = {};
+  for (const [siteId, colors] of Object.entries(value)) {
+    if (!SITE_BY_ID.has(siteId) || !isRecord(colors)) continue;
+
+    for (const field of SITE_COLOR_FIELDS) {
+      const color = colors[field];
+      if (typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)) {
+        (result[siteId] ??= {})[field] = color.toLowerCase();
+      }
+    }
+  }
+  return result;
 }
 
 function mergeRecords<T extends Record<string, unknown>>(base: T, incoming: unknown): T {
@@ -116,6 +137,7 @@ export function normalizeConfig(value: unknown): AppConfig {
   const defaults = createDefaultConfig();
   if (!isRecord(value) || value.schemaVersion !== 1) return defaults;
   const merged = mergeRecords(defaults as unknown as Record<string, unknown>, value) as unknown as AppConfig;
+  merged.siteColorOverrides = normalizeSiteColorOverrides(value.siteColorOverrides);
   const incomingMap = isRecord(value.map) ? value.map : {};
   if (!("backgroundStyle" in incomingMap) && incomingMap.showRaster === false) {
     merged.map.backgroundStyle = "three-color";
@@ -141,6 +163,36 @@ export function normalizeConfig(value: unknown): AppConfig {
     merged.map.backgroundStyle = "satellite";
   }
   return merged;
+}
+
+export function resolveSiteColor(
+  config: AppConfig,
+  siteId: string,
+  field: keyof SiteColorOverrides,
+): string {
+  const override = config.siteColorOverrides[siteId]?.[field];
+  if (override !== undefined) return override;
+  if (field === "labelColor" && !config.labels.useGroupColors) return config.labels.color;
+
+  const group = config.groups[config.selectedSites[siteId]] ?? config.groups.other;
+  return group[field];
+}
+
+export function setSiteColor(
+  config: AppConfig,
+  siteId: string,
+  field: keyof SiteColorOverrides,
+  color: string | null,
+): AppConfig {
+  const siteColorOverrides = { ...config.siteColorOverrides };
+  const colors = { ...siteColorOverrides[siteId] };
+  if (color === null) delete colors[field];
+  else colors[field] = color;
+
+  if (Object.keys(colors).length) siteColorOverrides[siteId] = colors;
+  else delete siteColorOverrides[siteId];
+
+  return { ...config, siteColorOverrides };
 }
 
 export function applyPreset(config: AppConfig, preset: FigurePreset): AppConfig {

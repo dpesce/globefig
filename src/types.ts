@@ -50,6 +50,8 @@ export interface StyleGroup {
   baselineOpacity: number;
 }
 
+export type SiteColorOverrides = Partial<Pick<StyleGroup, "markerFill" | "labelColor">>;
+
 export interface LabelOffset {
   dx: number;
   dy: number;
@@ -104,6 +106,7 @@ export interface AppConfig {
   };
   selectedSites: Record<string, string>;
   groups: Record<string, StyleGroup>;
+  siteColorOverrides: Record<string, SiteColorOverrides>;
   labelOffsets: Record<string, LabelOffset>;
   labelOverrides: Record<string, string>;
 }
